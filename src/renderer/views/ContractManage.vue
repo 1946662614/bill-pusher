@@ -1,3 +1,6 @@
+<!--
+  合同号管理页 — 合同信息的增删改查、批量导入/导出、批量修改账期
+-->
 <template>
   <div>
     <div style="display:flex;justify-content:space-between;margin-bottom:16px">
@@ -5,6 +8,7 @@
       <div>
         <el-button type="warning" @click="showBatchPeriod = true">📅 批量修改账期</el-button>
         <el-button type="success" @click="showImport = true">📥 批量导入</el-button>
+        <el-button @click="exportContracts">📤 导出</el-button>
         <el-button type="primary" @click="showDialog(null)">➕ 新增合同</el-button>
       </div>
     </div>
@@ -104,6 +108,13 @@ const filteredContracts = computed(() => {
 
 function doSearch() {
   searchQuery.value = searchText.value
+}
+
+async function exportContracts() {
+  const savedPath = await window.api.exportContracts()
+  if (savedPath) {
+    ElMessage.success(`合同信息已导出到: ${savedPath}`)
+  }
 }
 
 onMounted(() => store.loadContracts())

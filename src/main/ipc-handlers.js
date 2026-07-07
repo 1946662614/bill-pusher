@@ -168,6 +168,28 @@ function registerHandlers() {
     return result.filePath
   })
 
+  // === 导出合同信息 ===
+  ipcMain.handle('export-contracts', async () => {
+    const contracts = db.getAllContracts()
+    const result = await dialog.showSaveDialog({
+      filters: [{ name: 'Excel文件', extensions: ['xlsx'] }],
+      defaultPath: `合同信息_${new Date().toISOString().slice(0, 10)}.xlsx`
+    })
+    if (result.canceled) return null
+    const data = contracts.map(c => ({
+      '合同号': c.contract_no,
+      '客户名': c.customer_name,
+      '账期': c.billing_period,
+      '邮箱': c.email,
+      '启用推送': c.enabled ? '是' : '否'
+    }))
+    const ws = XLSX.utils.json_to_sheet(data)
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, '合同信息')
+    XLSX.writeFile(wb, result.filePath)
+    return result.filePath
+  })
+
   // === 配置 ===
   ipcMain.handle('get-settings', () => db.getSettings())
   ipcMain.handle('save-settings', (_e, settings) => {

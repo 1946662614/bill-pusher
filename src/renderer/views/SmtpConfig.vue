@@ -1,3 +1,6 @@
+<!--
+  SMTP 配置页 — 设置发件邮箱服务器信息，支持连接测试
+-->
 <template>
   <div style="max-width:600px">
     <h2 style="margin-bottom:20px">SMTP 邮件配置</h2>
