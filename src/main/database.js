@@ -43,6 +43,17 @@ function initTables() {
       value TEXT NOT NULL DEFAULT ''
     );
   `)
+
+  // 自动迁移：给旧表补加缺失的列
+  migrateColumn('send_logs', 'bill_file_path', "TEXT DEFAULT ''")
+  migrateColumn('send_logs', 'sheet_name', "TEXT DEFAULT ''")
+}
+
+function migrateColumn(table, column, colDef) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all()
+  if (!cols.find(c => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${colDef}`)
+  }
 }
 
 function getAllContracts() {

@@ -208,51 +208,64 @@ function registerHandlers() {
 
   // === 重发 ===
   ipcMain.handle('resend-email', async (_e, { smtpConfig, logEntry }) => {
-    logger.info('ipc', 'resend-email', { id: logEntry.id, contract_no: logEntry.contract_no })
-    const tempDir = path.join(os.tmpdir(), 'bill-pusher-resend')
-    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true })
+    try {
+      logger.info('ipc', 'resend-email', { id: logEntry.id, contract_no: logEntry.contract_no, bill_path: logEntry.bill_file_path, sheet: logEntry.sheet_name })
 
-    let billPath = logEntry.bill_file_path
-    let sheetName = logEntry.sheet_name
+      if (!smtpConfig || !smtpConfig.host) {
+        return { success: false, error: 'SMTP未配置', message: '请先在SMTP配置页设置发件邮箱' }
+      }
 
-    // 如果账单文件不存在，让用户重新选
-    if (!billPath || !fs.existsSync(billPath)) {
-      logger.warn('ipc', 'resend-email: bill file not found, need user to reselect')
-      return { success: false, error: 'BILL_FILE_MISSING', message: '账单文件不存在，请重新选择' }
-    }
+      const tempDir = path.join(os.tmpdir(), 'bill-pusher-resend')
+      if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true })
 
-    const sheetResult = extractSheet(billPath, sheetName, tempDir, logEntry.attachment)
-    if (!sheetResult.success) {
+      let billPath = logEntry.bill_file_path
+      let sheetName = logEntry.sheet_name
+
+      if (!billPath || !fs.existsSync(billPath)) {
+        logger.warn('ipc', 'resend-email: bill file not found', { billPath })
+        return { success: false, error: 'BILL_FILE_MISSING', message: '账单文件不存在，请在推送面板重新选择账单后发送' }
+      }
+
+      if (!sheetName) {
+        return { success: false, error: 'MISSING_SHEET', message: '缺少sheet名称，无法重发' }
+      }
+
+      const sheetResult = extractSheet(billPath, sheetName, tempDir, logEntry.attachment)
+      if (!sheetResult.success) {
+        db.addSendLog({
+          contract_no: logEntry.contract_no, customer_name: logEntry.customer_name,
+          recipient: logEntry.recipient, subject: logEntry.subject,
+          attachment: logEntry.attachment, bill_file_path: billPath,
+          sheet_name: sheetName, status: 'failed',
+          error_msg: `重发-附件提取失败: ${sheetResult.error}`
+        })
+        try { fs.rmSync(tempDir, { recursive: true, force: true }) } catch (_) {}
+        return { success: false, error: sheetResult.error }
+      }
+
+      const attachments = [{ filename: `${logEntry.attachment}.xlsx`, path: sheetResult.filePath }]
+      const sendResult = await sendMail(smtpConfig, {
+        to: logEntry.recipient,
+        subject: logEntry.subject,
+        text: '',
+        attachments
+      })
+
       db.addSendLog({
         contract_no: logEntry.contract_no, customer_name: logEntry.customer_name,
         recipient: logEntry.recipient, subject: logEntry.subject,
         attachment: logEntry.attachment, bill_file_path: billPath,
-        sheet_name: sheetName, status: 'failed',
-        error_msg: `重发-附件提取失败: ${sheetResult.error}`
+        sheet_name: sheetName,
+        status: sendResult.success ? 'success' : 'failed',
+        error_msg: sendResult.error ? `重发失败: ${sendResult.error}` : ''
       })
-      fs.rmSync(tempDir, { recursive: true, force: true })
-      return { success: false, error: sheetResult.error }
+
+      try { fs.rmSync(tempDir, { recursive: true, force: true }) } catch (_) {}
+      return sendResult
+    } catch (err) {
+      logger.error('ipc', 'resend-email crashed', { message: err.message, stack: err.stack })
+      return { success: false, error: err.message }
     }
-
-    const attachments = [{ filename: `${logEntry.attachment}.xlsx`, path: sheetResult.filePath }]
-    const sendResult = await sendMail(smtpConfig, {
-      to: logEntry.recipient,
-      subject: logEntry.subject,
-      text: '',
-      attachments
-    })
-
-    db.addSendLog({
-      contract_no: logEntry.contract_no, customer_name: logEntry.customer_name,
-      recipient: logEntry.recipient, subject: logEntry.subject,
-      attachment: logEntry.attachment, bill_file_path: billPath,
-      sheet_name: sheetName,
-      status: sendResult.success ? 'success' : 'failed',
-      error_msg: sendResult.error ? `重发失败: ${sendResult.error}` : ''
-    })
-
-    fs.rmSync(tempDir, { recursive: true, force: true })
-    return sendResult
   })
 
   // === 获取日志路径 ===

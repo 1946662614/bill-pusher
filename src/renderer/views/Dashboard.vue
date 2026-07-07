@@ -38,7 +38,10 @@
     <el-card>
       <template #header>
         <div style="display:flex;justify-content:space-between;align-items:center">
-          <span>匹配结果</span>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span>匹配结果</span>
+            <el-input v-model="dashboardSearch" placeholder="搜索合同号或客户名..." clearable size="small" style="width:220px" />
+          </div>
           <el-select v-model="matchFilter" size="small" style="width:160px">
             <el-option label="全部" value="all" />
             <el-option label="已匹配" value="matched" />
@@ -48,7 +51,8 @@
         </div>
       </template>
 
-      <el-table :data="filteredResults" border stripe style="width:100%" max-height="400">
+      <el-table :data="filteredResults" border stripe style="width:100%" max-height="400" @selection-change="handleSelectionChange" ref="tableRef">
+        <el-table-column type="selection" width="45" />
         <el-table-column label="状态" width="80" align="center">
           <template #default="{ row }">
             <el-tag :type="row.matched ? 'success' : 'warning'" size="small">
@@ -69,9 +73,9 @@
           type="primary"
           size="large"
           @click="showPreview"
-          :disabled="matchCount === 0 || sending"
+          :disabled="selectedCount === 0 || sending"
         >
-          🚀 预览并发送 ({{ matchCount }}封)
+          🚀 预览并发送 ({{ selectedCount }}封)
         </el-button>
       </div>
     </el-card>
@@ -114,16 +118,31 @@ const previewEmailList = ref([])
 const sendProgress = ref(0)
 const sendStatusText = ref('')
 const sendResult = ref({ success: 0, failed: 0 })
+const selectedRows = ref([])
+const dashboardSearch = ref('')
 
 const matchCount = computed(() => store.matchResults.filter(r => r.matched).length)
 const missingInfoCount = computed(() => store.matchResults.filter(r => !r.matched && r.unmatchedType === 'missing_info').length)
 const missingBillCount = computed(() => store.matchResults.filter(r => !r.matched && r.unmatchedType === 'missing_bill').length)
+const selectedCount = computed(() => selectedRows.value.filter(r => r.matched && r.enabled !== false).length)
+
+function handleSelectionChange(rows) {
+  selectedRows.value = rows
+}
 
 const filteredResults = computed(() => {
-  if (matchFilter.value === 'matched') return store.matchResults.filter(r => r.matched)
-  if (matchFilter.value === 'missing_info') return store.matchResults.filter(r => !r.matched && r.unmatchedType === 'missing_info')
-  if (matchFilter.value === 'missing_bill') return store.matchResults.filter(r => !r.matched && r.unmatchedType === 'missing_bill')
-  return store.matchResults
+  let list = store.matchResults
+  if (matchFilter.value === 'matched') list = list.filter(r => r.matched)
+  if (matchFilter.value === 'missing_info') list = list.filter(r => !r.matched && r.unmatchedType === 'missing_info')
+  if (matchFilter.value === 'missing_bill') list = list.filter(r => !r.matched && r.unmatchedType === 'missing_bill')
+  const q = dashboardSearch.value.trim().toLowerCase()
+  if (q) {
+    list = list.filter(r =>
+      (r.contractNo || '').toLowerCase().includes(q) ||
+      (r.customerName || '').toLowerCase().includes(q)
+    )
+  }
+  return list
 })
 
 onMounted(async () => {
@@ -261,8 +280,8 @@ function renderTpl(tpl, data) {
 
 function buildEmailList() {
   const tpl = store.templateConfig
-  const enabled = store.matchResults.filter(r => r.matched && r.enabled !== false)
-  console.log('[buildEmailList] matched results:', store.matchResults.length, 'enabled:', enabled.length)
+  const enabled = selectedRows.value.filter(r => r.matched && r.enabled !== false)
+  console.log('[buildEmailList] selected rows:', selectedRows.value.length, 'enabled:', enabled.length)
   console.log('[buildEmailList] sendMode:', store.sendMode, 'billFilePath:', store.billFilePath)
 
   if (enabled.length === 0) {
