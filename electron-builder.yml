@@ -1,0 +1,10 @@
+appId: com.company.bill-pusher
+productName: 账单推送系统
+directories:
+  output: release
+files:
+  - src/main/**/*
+  - dist/renderer/**/*
+win:
+  target: dir
+  sign: null
