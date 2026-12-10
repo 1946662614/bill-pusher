@@ -4,9 +4,102 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>账单推送系统</title>
+  <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
-  <div id="app"></div>
-  <script type="module" src="./main.js"></script>
+<body data-page="dashboard">
+  <aside class="app-sidebar" id="appSidebar">
+    <div class="brand">
+      <div class="brand-mark">账</div>
+      <div class="brand-text">
+        <strong>账单推送</strong>
+        <span>BILL CONSOLE · v2</span>
+      </div>
+    </div>
+
+    <div class="nav-section-label">业务工作台</div>
+    <nav class="nav-list" id="navList">
+      <a class="nav-item" data-nav="dashboard" href="#/dashboard">
+        <span class="nav-icon" data-icon="dashboard"></span><span>工作台</span>
+      </a>
+      <a class="nav-item" data-nav="import" href="#/import">
+        <span class="nav-icon" data-icon="upload"></span><span>账单导入</span>
+      </a>
+      <a class="nav-item" data-nav="import-records" href="#/import-records">
+        <span class="nav-icon" data-icon="history"></span><span>导入记录</span>
+      </a>
+      <a class="nav-item" data-nav="contracts" href="#/contracts">
+        <span class="nav-icon" data-icon="file-text"></span><span>合同与账单</span>
+      </a>
+      <a class="nav-item" data-nav="send" href="#/send">
+        <span class="nav-icon" data-icon="send"></span><span>月度发送</span>
+        <span class="nav-badge" id="navSendBadge">0</span>
+      </a>
+      <a class="nav-item" data-nav="logs" href="#/logs">
+        <span class="nav-icon" data-icon="list-checks"></span><span>发送记录</span>
+      </a>
+    </nav>
+
+    <div class="nav-section-label">配置中心</div>
+    <nav class="nav-list">
+      <a class="nav-item" data-nav="templates" href="#/templates">
+        <span class="nav-icon" data-icon="layout-template"></span><span>模板配置</span>
+      </a>
+      <a class="nav-item" data-nav="settings" href="#/settings">
+        <span class="nav-icon" data-icon="settings"></span><span>系统设置</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="sidebar-stat">
+        <span class="dot"></span>
+        <span>本地数据库 · 数据自动归档</span>
+      </div>
+      <div class="sidebar-meta">版本 2.0 · 开发者 Henry</div>
+    </div>
+  </aside>
+
+  <div class="sidebar-mask" id="sidebarMask"></div>
+
+  <div class="app-main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menuBtn" aria-label="展开导航">
+        <span data-icon="menu"></span>
+      </button>
+      <div class="page-heading">
+        <h1 id="pageTitle">工作台</h1>
+        <p id="pageSubtitle">掌握本期账单导入、待发送与补发情况</p>
+      </div>
+      <div class="topbar-actions">
+        <div class="period-chip" id="globalPeriod" title="当前账期">
+          <span data-icon="calendar"></span>
+          <span id="globalPeriodText">2026-12</span>
+        </div>
+        <button class="btn btn-secondary" id="quickImport">
+          <span data-icon="upload"></span>导入账单
+        </button>
+        <button class="btn btn-primary" id="quickSend">
+          <span data-icon="send"></span>批量发送
+        </button>
+      </div>
+    </header>
+
+    <main class="view" id="view" aria-live="polite"></main>
+  </div>
+
+  <div id="overlayRoot"></div>
+  <div id="toastRoot" class="toast-root"></div>
+
+  <script src="js/state.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/pages/dashboard.js"></script>
+  <script src="js/pages/import.js"></script>
+  <script src="js/pages/import-records.js"></script>
+  <script src="js/pages/contracts.js"></script>
+  <script src="js/pages/send-center.js"></script>
+  <script src="js/pages/logs.js"></script>
+  <script src="js/pages/templates.js"></script>
+  <script src="js/pages/settings.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>

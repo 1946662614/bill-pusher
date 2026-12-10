@@ -10,7 +10,7 @@
  * Developer: Henry
  */
 
-const { app, BrowserWindow, Menu } = require('electron')
+const { app, BrowserWindow, Menu, dialog } = require('electron')
 const path = require('path')
 const { getDb } = require('./database')
 const { registerHandlers } = require('./ipc-handlers')
@@ -26,8 +26,10 @@ logger.info('main', 'App starting, isDev=' + isDev)
 function createWindow() {
   logger.info('main', 'Creating window')
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    width: 1280,
+    height: 860,
+    minWidth: 1080,
+    minHeight: 700,
     title: '账单推送系统',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'), // 预加载脚本，暴露安全的 IPC 接口
@@ -38,21 +40,21 @@ function createWindow() {
 
   // 初始化 SQLite 数据库（首次调用会自动创建表和数据库文件）
   logger.info('main', 'Initializing database')
-  getDb()
-
-  const devUrl = 'http://localhost:5173'                      // Vite 开发服务器地址
-  const prodPath = path.join(__dirname, '../../dist/renderer/index.html') // 生产构建文件
-
-  if (isDev) {
-    // 开发模式：连接 Vite 热更新服务器，打开 DevTools 方便调试
-    logger.info('main', 'Loading dev URL: ' + devUrl)
-    mainWindow.loadURL(devUrl)
-    mainWindow.webContents.openDevTools()
-  } else {
-    // 生产模式：加载打包后的静态文件，不打开控制台
-    logger.info('main', 'Loading prod file: ' + prodPath)
-    mainWindow.loadFile(prodPath)
+  try {
+    getDb()
+  } catch (err) {
+    logger.error('main', 'Database init/migration failed: ' + err.message)
+    dialog.showErrorBox('数据库升级失败', `升级前的数据备份未能完成，已中止升级以保护原数据。\n\n${err.message}`)
+    app.quit()
+    return
   }
+
+  // 渲染层为纯静态 HTML/CSS/JS，开发与生产加载同一份文件
+  const rendererPath = path.join(__dirname, '../renderer/index.html')
+
+  logger.info('main', 'Loading renderer: ' + rendererPath)
+  mainWindow.loadFile(rendererPath)
+  if (isDev) mainWindow.webContents.openDevTools()
 
   // 监听页面加载失败事件
   mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {

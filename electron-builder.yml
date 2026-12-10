@@ -2,9 +2,24 @@ appId: com.company.bill-pusher
 productName: 账单推送系统
 directories:
   output: release
+npmRebuild: false
 files:
   - src/main/**/*
-  - dist/renderer/**/*
+  - src/renderer/**/*
+  - package.json
 win:
-  target: dir
+  target:
+    - target: nsis
+      arch:
+        - x64
   sign: null
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 账单推送系统
+  deleteAppDataOnUninstall: false
+  artifactName: 账单推送系统-${version}-安装包.${ext}
