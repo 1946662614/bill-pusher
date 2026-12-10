@@ -72,72 +72,94 @@ function registerHandlers() {
   ipcMain.handle('send-emails', async (_e, { smtpConfig, emailList, delayMs }) => {
     logger.info('ipc', 'send-emails START', { count: emailList.length, smtp: smtpConfig.host, delayMs })
     const results = []
-    const tempDir = path.join(os.tmpdir(), 'bill-pusher-attachments')
-    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true })
+    // 每批发送使用独立临时目录，避免与并发重发互相删除附件
+    const tempDir = path.join(os.tmpdir(), `bill-pusher-send-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+    fs.mkdirSync(tempDir, { recursive: true })
 
-    for (let i = 0; i < emailList.length; i++) {
-      const item = emailList[i]
-      logger.info('ipc', `send-emails [${i+1}/${emailList.length}]`, {
-        contractNo: item.contractNo, to: item.to, subject: item.subject
-      })
+    try {
+      for (let i = 0; i < emailList.length; i++) {
+        const item = emailList[i]
+        // 附件规格：优先使用结构化 attachmentSpecs（合并发送时含多个 sheet），
+        // 兼容旧字段 sheetName / sheetNames[0]（单独发送）
+        const specs = (Array.isArray(item.attachmentSpecs) && item.attachmentSpecs.length)
+          ? item.attachmentSpecs
+          : [{
+              sheetName: item.sheetName || (item.sheetNames && item.sheetNames[0]) || '',
+              attachmentName: item.attachmentName || ''
+            }]
+        const cleanName = n => String(n || '').replace(/\.xlsx$/i, '')
 
-      const targetSheet = item.sheetName || (item.sheetNames && item.sheetNames[0])
-      logger.info('ipc', 'extracting sheet', { sheet: targetSheet, output: item.attachmentName })
+        logger.info('ipc', `send-emails [${i + 1}/${emailList.length}]`, {
+          contractNo: item.contractNo, to: item.to, subject: item.subject, attachments: specs.length
+        })
 
-      const sheetResult = extractSheet(
-        item.billFilePath,
-        targetSheet,
-        tempDir,
-        item.attachmentName
-      )
+        // 逐个提取附件，任一失败则整封记为失败（保证合并发送的附件完整性）
+        const attachments = []
+        let extractError = ''
+        for (const spec of specs) {
+          try {
+            const r = extractSheet(item.billFilePath, spec.sheetName, tempDir, spec.attachmentName)
+            if (!r.success) {
+              extractError = `附件提取失败(${spec.sheetName}): ${r.error}`
+              break
+            }
+            attachments.push({ filename: r.fileName, path: r.filePath })
+          } catch (err) {
+            extractError = `附件提取异常(${spec.sheetName}): ${err.message}`
+            break
+          }
+        }
 
-      if (!sheetResult.success) {
-        logger.error('ipc', 'extract failed', { error: sheetResult.error })
-        db.addSendLog({
+        const logBase = {
           contract_no: item.contractNo, customer_name: item.customerName,
           recipient: item.to, subject: item.subject,
-          attachment: item.attachmentName,
+          attachment: specs.map(s => cleanName(s.attachmentName)).join('、'),
           bill_file_path: item.billFilePath,
-          sheet_name: targetSheet,
-          status: 'failed',
-          error_msg: `附件提取失败: ${sheetResult.error}`
+          sheet_name: specs[0].sheetName,
+          body: item.body || '',
+          sheet_names: JSON.stringify(specs.map(s => s.sheetName)),
+          attachment_names: JSON.stringify(specs.map(s => cleanName(s.attachmentName)))
+        }
+
+        if (extractError) {
+          logger.error('ipc', 'extract failed', { error: extractError })
+          db.addSendLog({ ...logBase, status: 'failed', error_msg: extractError })
+          results.push({ ...item, status: 'failed', error: extractError })
+          continue
+        }
+
+        const sendResult = await sendMail(smtpConfig, {
+          to: item.to, subject: item.subject, text: item.body, attachments
         })
-        results.push({ ...item, status: 'failed', error: sheetResult.error })
-        continue
+
+        logger.info('ipc', `send result [${i + 1}]`, {
+          success: sendResult.success, error: sendResult.error, messageId: sendResult.messageId
+        })
+
+        db.addSendLog({
+          ...logBase,
+          status: sendResult.success ? 'success' : 'failed',
+          error_msg: sendResult.error || ''
+        })
+
+        results.push({
+          ...item,
+          status: sendResult.success ? 'success' : 'failed',
+          error: sendResult.error || '',
+          messageId: sendResult.messageId || '',
+          response: sendResult.response || ''
+        })
+
+        if (delayMs > 0 && i < emailList.length - 1) {
+          await new Promise(resolve => setTimeout(resolve, delayMs))
+        }
       }
-
-      const attachments = [{ filename: `${item.attachmentName}.xlsx`, path: sheetResult.filePath }]
-      const sendResult = await sendMail(smtpConfig, {
-        to: item.to, subject: item.subject, text: item.body, attachments
-      })
-
-      logger.info('ipc', `send result [${i+1}]`, { success: sendResult.success, error: sendResult.error })
-
-      db.addSendLog({
-        contract_no: item.contractNo, customer_name: item.customerName,
-        recipient: item.to, subject: item.subject,
-        attachment: item.attachmentName,
-        bill_file_path: item.billFilePath,
-        sheet_name: targetSheet,
-        status: sendResult.success ? 'success' : 'failed',
-        error_msg: sendResult.error || ''
-      })
-
-      results.push({
-        ...item,
-        status: sendResult.success ? 'success' : 'failed',
-        error: sendResult.error || ''
-      })
-
-      if (delayMs > 0 && i < emailList.length - 1) {
-        await new Promise(resolve => setTimeout(resolve, delayMs))
-      }
+    } finally {
+      try { fs.rmSync(tempDir, { recursive: true, force: true }) } catch (_) {}
     }
 
     const successCount = results.filter(r => r.status === 'success').length
     logger.info('ipc', `send-emails DONE`, { total: results.length, success: successCount, failed: results.length - successCount })
-
-    fs.rmSync(tempDir, { recursive: true, force: true })
     return results
   })
 
@@ -230,63 +252,89 @@ function registerHandlers() {
 
   // === 重发 ===
   ipcMain.handle('resend-email', async (_e, { smtpConfig, logEntry }) => {
+    // 每次重发使用独立临时目录，避免并发重发互相删除附件
+    const tempDir = path.join(os.tmpdir(), `bill-pusher-resend-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
     try {
-      logger.info('ipc', 'resend-email', { id: logEntry.id, contract_no: logEntry.contract_no, bill_path: logEntry.bill_file_path, sheet: logEntry.sheet_name })
+      logger.info('ipc', 'resend-email', { id: logEntry.id, contract_no: logEntry.contract_no, bill_path: logEntry.bill_file_path })
 
       if (!smtpConfig || !smtpConfig.host) {
         return { success: false, error: 'SMTP未配置', message: '请先在SMTP配置页设置发件邮箱' }
       }
 
-      const tempDir = path.join(os.tmpdir(), 'bill-pusher-resend')
-      if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true })
-
-      let billPath = logEntry.bill_file_path
-      let sheetName = logEntry.sheet_name
-
+      const billPath = logEntry.bill_file_path
       if (!billPath || !fs.existsSync(billPath)) {
         logger.warn('ipc', 'resend-email: bill file not found', { billPath })
         return { success: false, error: 'BILL_FILE_MISSING', message: '账单文件不存在，请在推送面板重新选择账单后发送' }
       }
 
-      if (!sheetName) {
-        return { success: false, error: 'MISSING_SHEET', message: '缺少sheet名称，无法重发' }
+      // 解析附件规格：优先使用合并发送保存的 JSON 数组，兼容旧日志（单 sheet）
+      const cleanName = n => String(n || '').replace(/\.xlsx$/i, '')
+      let specs = []
+      try {
+        const names = logEntry.attachment_names ? JSON.parse(logEntry.attachment_names) : null
+        const sheets = logEntry.sheet_names ? JSON.parse(logEntry.sheet_names) : null
+        if (Array.isArray(names) && Array.isArray(sheets) && names.length && names.length === sheets.length) {
+          specs = sheets.map((s, idx) => ({ sheetName: s, attachmentName: names[idx] }))
+        }
+      } catch (_) { /* JSON 损坏时回退到单 sheet 字段 */ }
+      if (!specs.length) {
+        if (!logEntry.sheet_name) {
+          return { success: false, error: 'MISSING_SHEET', message: '缺少sheet名称，无法重发' }
+        }
+        specs = [{ sheetName: logEntry.sheet_name, attachmentName: logEntry.attachment }]
       }
 
-      const sheetResult = extractSheet(billPath, sheetName, tempDir, logEntry.attachment)
-      if (!sheetResult.success) {
-        db.addSendLog({
-          contract_no: logEntry.contract_no, customer_name: logEntry.customer_name,
-          recipient: logEntry.recipient, subject: logEntry.subject,
-          attachment: logEntry.attachment, bill_file_path: billPath,
-          sheet_name: sheetName, status: 'failed',
-          error_msg: `重发-附件提取失败: ${sheetResult.error}`
-        })
-        try { fs.rmSync(tempDir, { recursive: true, force: true }) } catch (_) {}
-        return { success: false, error: sheetResult.error }
+      fs.mkdirSync(tempDir, { recursive: true })
+      const attachments = []
+      for (const spec of specs) {
+        let r
+        try {
+          r = extractSheet(billPath, spec.sheetName, tempDir, spec.attachmentName)
+        } catch (err) {
+          r = { success: false, error: err.message }
+        }
+        if (!r.success) {
+          const errMsg = `重发-附件提取失败(${spec.sheetName}): ${r.error}`
+          db.addSendLog({
+            contract_no: logEntry.contract_no, customer_name: logEntry.customer_name,
+            recipient: logEntry.recipient, subject: logEntry.subject,
+            attachment: specs.map(s => cleanName(s.attachmentName)).join('、'),
+            bill_file_path: billPath, sheet_name: specs[0].sheetName,
+            body: logEntry.body || '',
+            sheet_names: JSON.stringify(specs.map(s => s.sheetName)),
+            attachment_names: JSON.stringify(specs.map(s => cleanName(s.attachmentName))),
+            status: 'failed', error_msg: errMsg
+          })
+          return { success: false, error: errMsg }
+        }
+        attachments.push({ filename: r.fileName, path: r.filePath })
       }
 
-      const attachments = [{ filename: `${logEntry.attachment}.xlsx`, path: sheetResult.filePath }]
       const sendResult = await sendMail(smtpConfig, {
         to: logEntry.recipient,
         subject: logEntry.subject,
-        text: '',
+        text: logEntry.body || '',  // 重发保留原邮件正文
         attachments
       })
 
       db.addSendLog({
         contract_no: logEntry.contract_no, customer_name: logEntry.customer_name,
         recipient: logEntry.recipient, subject: logEntry.subject,
-        attachment: logEntry.attachment, bill_file_path: billPath,
-        sheet_name: sheetName,
+        attachment: specs.map(s => cleanName(s.attachmentName)).join('、'),
+        bill_file_path: billPath, sheet_name: specs[0].sheetName,
+        body: logEntry.body || '',
+        sheet_names: JSON.stringify(specs.map(s => s.sheetName)),
+        attachment_names: JSON.stringify(specs.map(s => cleanName(s.attachmentName))),
         status: sendResult.success ? 'success' : 'failed',
         error_msg: sendResult.error ? `重发失败: ${sendResult.error}` : ''
       })
 
-      try { fs.rmSync(tempDir, { recursive: true, force: true }) } catch (_) {}
       return sendResult
     } catch (err) {
       logger.error('ipc', 'resend-email crashed', { message: err.message, stack: err.stack })
       return { success: false, error: err.message }
+    } finally {
+      try { fs.rmSync(tempDir, { recursive: true, force: true }) } catch (_) {}
     }
   })
 

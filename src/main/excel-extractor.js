@@ -19,12 +19,14 @@ function extractSheet(sourcePath, sheetName, outputDir, outputFileName) {
   const newWorkbook = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(newWorkbook, sheet, sheetName)
 
-  // 清理文件名中的 Windows 非法字符
-  const safeName = outputFileName.replace(/[<>:"/\\|?*]/g, '_')
-  const outputPath = path.join(outputDir, `${safeName}.xlsx`)
+  // 清理文件名中的 Windows 非法字符；去掉已有的 .xlsx 后缀避免出现双扩展名
+  const baseName = String(outputFileName || sheetName).replace(/\.xlsx$/i, '')
+  const safeName = baseName.replace(/[<>:"/\\|?*]/g, '_')
+  const fileName = `${safeName}.xlsx`
+  const outputPath = path.join(outputDir, fileName)
 
   XLSX.writeFile(newWorkbook, outputPath)
-  return { success: true, filePath: outputPath }
+  return { success: true, filePath: outputPath, fileName }
 }
 
 module.exports = { extractSheet }

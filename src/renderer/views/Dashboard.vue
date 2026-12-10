@@ -294,21 +294,34 @@ function buildEmailList() {
   }
 
   if (store.sendMode === 'merged') {
+    // 按「收件邮箱 + 客户名」分组：同一客户的多个合同号合并为一封邮件、多个附件；
+    // 不同客户即使共用同一邮箱也不会被错误合并
     const groups = {}
     for (const r of enabled) {
-      if (!groups[r.email]) groups[r.email] = []
-      groups[r.email].push(r)
+      const key = `${r.email}||${r.customerName}`
+      if (!groups[key]) groups[key] = []
+      groups[key].push(r)
     }
     const list = []
-    for (const [email, rows] of Object.entries(groups)) {
+    for (const rows of Object.values(groups)) {
       const r0 = rows[0]
+      const email = r0.email
+      const allNos = rows.map(r => r.contractNo).join(',')
+      const allPeriods = [...new Set(rows.map(r => r.billingPeriod).filter(Boolean))].join(',')
+      // 合并邮件的 {合同号}/{账期} 占位符渲染全部合同号与去重后的账期
+      const mergedData = { ...r0, contractNo: allNos, billingPeriod: allPeriods }
+      const specs = rows.map(r => ({
+        sheetName: r.sheetName,
+        attachmentName: renderTpl(tpl.attachmentName, r)
+      }))
       list.push({
-        contractNo: rows.map(r => r.contractNo).join(','),
+        contractNo: allNos,
         customerName: r0.customerName,
         to: email,
-        subject: renderTpl(tpl.subject, r0),
-        body: renderTpl(tpl.body, r0),
-        attachmentName: rows.map(r => renderTpl(tpl.attachmentName, r)).join('_'),
+        subject: renderTpl(tpl.subject, mergedData),
+        body: renderTpl(tpl.body, mergedData),
+        attachmentName: specs.map(s => s.attachmentName).join('、'),
+        attachmentSpecs: specs,
         billFilePath: store.billFilePath,
         sheetName: rows[0].sheetName,
         sheetNames: rows.map(r => r.sheetName)
@@ -318,16 +331,20 @@ function buildEmailList() {
     return list
   }
 
-  const list = enabled.map(r => ({
-    contractNo: r.contractNo,
-    customerName: r.customerName,
-    to: r.email,
-    subject: renderTpl(tpl.subject, r),
-    body: renderTpl(tpl.body, r),
-    attachmentName: renderTpl(tpl.attachmentName, r),
-    billFilePath: store.billFilePath,
-    sheetName: r.sheetName
-  }))
+  const list = enabled.map(r => {
+    const attachmentName = renderTpl(tpl.attachmentName, r)
+    return {
+      contractNo: r.contractNo,
+      customerName: r.customerName,
+      to: r.email,
+      subject: renderTpl(tpl.subject, r),
+      body: renderTpl(tpl.body, r),
+      attachmentName,
+      attachmentSpecs: [{ sheetName: r.sheetName, attachmentName }],
+      billFilePath: store.billFilePath,
+      sheetName: r.sheetName
+    }
+  })
   console.log('[buildEmailList] separate list:', list.length, 'items')
   return list
 }

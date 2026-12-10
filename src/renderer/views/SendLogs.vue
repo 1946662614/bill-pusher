@@ -85,11 +85,15 @@ async function exportLogs() {
 }
 
 async function resend(row) {
-  await ElMessageBox.confirm(
-    `确定重新发送给 ${row.customer_name}（${row.recipient}）？`,
-    '确认重发',
-    { type: 'warning' }
-  )
+  try {
+    await ElMessageBox.confirm(
+      `确定重新发送给 ${row.customer_name}（${row.recipient}）？`,
+      '确认重发',
+      { type: 'warning' }
+    )
+  } catch (_) {
+    return  // 用户取消重发
+  }
   resendingId.value = row.id
   try {
     const result = await window.api.resendEmail({

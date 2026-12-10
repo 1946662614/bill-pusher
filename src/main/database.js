@@ -50,7 +50,10 @@ function initTables() {
       subject TEXT NOT NULL,              -- 邮件标题
       attachment TEXT NOT NULL,           -- 附件文件名
       bill_file_path TEXT DEFAULT '',     -- 账单文件路径（用于重发）
-      sheet_name TEXT DEFAULT '',         -- 账单中的 sheet 名（用于重发）
+      sheet_name TEXT DEFAULT '',         -- 账单中的 sheet 名（用于重发；合并发送时为首个 sheet）
+      body TEXT DEFAULT '',               -- 邮件正文（用于重发时保留原文）
+      sheet_names TEXT DEFAULT '',        -- 合并发送的全部 sheet 名（JSON 数组）
+      attachment_names TEXT DEFAULT '',   -- 合并发送的全部附件名（JSON 数组，不含扩展名）
       status TEXT NOT NULL DEFAULT 'pending', -- success / failed
       error_msg TEXT DEFAULT '',
       sent_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
@@ -66,6 +69,9 @@ function initTables() {
   // 自动迁移：给旧版本数据库补充新增的列
   migrateColumn('send_logs', 'bill_file_path', "TEXT DEFAULT ''")
   migrateColumn('send_logs', 'sheet_name', "TEXT DEFAULT ''")
+  migrateColumn('send_logs', 'body', "TEXT DEFAULT ''")
+  migrateColumn('send_logs', 'sheet_names', "TEXT DEFAULT ''")
+  migrateColumn('send_logs', 'attachment_names', "TEXT DEFAULT ''")
 }
 
 /** 检测表中是否缺少某列，缺少则自动添加（用于平滑升级数据库结构） */
@@ -123,10 +129,25 @@ function importContracts(data) {
 // ==================== 发送日志 ====================
 
 function addSendLog(log) {
+  // 统一补齐默认值：better-sqlite3 命名参数要求所有字段都存在
+  const row = {
+    contract_no: log.contract_no || '',
+    customer_name: log.customer_name || '',
+    recipient: log.recipient || '',
+    subject: log.subject || '',
+    attachment: log.attachment || '',
+    bill_file_path: log.bill_file_path || '',
+    sheet_name: log.sheet_name || '',
+    body: log.body || '',
+    sheet_names: log.sheet_names || '',
+    attachment_names: log.attachment_names || '',
+    status: log.status || 'pending',
+    error_msg: log.error_msg || ''
+  }
   return getDb().prepare(`
-    INSERT INTO send_logs (contract_no, customer_name, recipient, subject, attachment, bill_file_path, sheet_name, status, error_msg)
-    VALUES (@contract_no, @customer_name, @recipient, @subject, @attachment, @bill_file_path, @sheet_name, @status, @error_msg)
-  `).run(log)
+    INSERT INTO send_logs (contract_no, customer_name, recipient, subject, attachment, bill_file_path, sheet_name, body, sheet_names, attachment_names, status, error_msg)
+    VALUES (@contract_no, @customer_name, @recipient, @subject, @attachment, @bill_file_path, @sheet_name, @body, @sheet_names, @attachment_names, @status, @error_msg)
+  `).run(row)
 }
 
 /** 查询发送日志，支持按合同号、状态、日期范围筛选 */
@@ -146,7 +167,8 @@ function getSendLogs(filters = {}) {
     params.date_from = filters.date_from
   }
   if (filters.date_to) {
-    sql += ' AND sent_at <= @date_to'
+    // sent_at 含时分秒，直接 <= 'YYYY-MM-DD' 会漏掉结束日当天的记录，按日期比较
+    sql += ' AND date(sent_at) <= @date_to'
     params.date_to = filters.date_to
   }
   sql += ' ORDER BY id DESC LIMIT 1000'

@@ -9,7 +9,12 @@
       <el-table-column prop="customerName" label="客户名" width="120" />
       <el-table-column prop="to" label="收件人" min-width="180" />
       <el-table-column prop="subject" label="标题" min-width="200" show-overflow-tooltip />
-      <el-table-column prop="attachmentName" label="附件" width="160" show-overflow-tooltip />
+      <el-table-column prop="attachmentName" label="附件" width="180" show-overflow-tooltip>
+        <template #default="{ row }">
+          <el-tag v-if="row.attachmentSpecs && row.attachmentSpecs.length > 1" size="small" type="success" style="margin-right:4px">{{ row.attachmentSpecs.length }}个附件</el-tag>
+          <span>{{ row.attachmentName }}</span>
+        </template>
+      </el-table-column>
     </el-table>
     <template #footer>
       <el-button @click="visible = false">取消</el-button>

@@ -7,6 +7,7 @@
  */
 
 const nodemailer = require('nodemailer')
+const logger = require('./logger')
 
 /** 发送单封邮件 */
 async function sendMail(smtpConfig, mail) {
@@ -26,14 +27,18 @@ async function sendMail(smtpConfig, mail) {
 
   try {
     const fromName = smtpConfig.senderName || smtpConfig.user  // 发件人显示名称
-    await transporter.sendMail({
-      from: `"${fromName}" <${smtpConfig.user}>`,
+    const fromAddress = smtpConfig.user
+    logger.info('smtp', `Sending from: "${fromName}" <${fromAddress}> to: ${mail.to}`)
+    const info = await transporter.sendMail({
+      from: `"${fromName}" <${fromAddress}>`,
       to: mail.to,
       subject: mail.subject,
       text: mail.text || '',
       attachments: mail.attachments || []
     })
-    return { success: true }
+    logger.info('smtp', 'Send OK', { messageId: info.messageId, response: info.response, accepted: info.accepted })
+    // 返回服务器回执（messageId/250响应/收件人接受列表），便于日志留痕与问题排查
+    return { success: true, messageId: info.messageId || '', response: info.response || '', accepted: info.accepted || [], rejected: info.rejected || [] }
   } catch (err) {
     return { success: false, error: err.message }
   } finally {
