@@ -9,25 +9,35 @@
 const nodemailer = require('nodemailer')
 const logger = require('./logger')
 
-/** 发送单封邮件 */
-async function sendMail(smtpConfig, mail) {
-  // 创建 SMTP 连接（每次发送新建连接，发完即关）
+// 连接类错误允许自动重试一次（SMTP 服务器短时间拒绝新连接时很常见）
+const RETRYABLE = /timeout|ETIMEDOUT|ECONN|ESOCKET|EPIPE|EAI_AGAIN|421/i
+
+/**
+ * 创建可复用的发件器。
+ * 批量发送时复用同一个连接池（单连接顺序发送），避免每封邮件新建连接
+ * 被 SMTP 服务器限流（表现为第二封开始 Connection timeout）。
+ */
+function createSender(smtpConfig) {
   const transporter = nodemailer.createTransport({
     host: smtpConfig.host,
     port: Number(smtpConfig.port),
-    secure: smtpConfig.secure === true || smtpConfig.secure === 'true', // true = 465端口SSL, false = 587端口STARTTLS
+    secure: smtpConfig.secure === true || smtpConfig.secure === 'true',
     auth: {
       user: smtpConfig.user,
       pass: smtpConfig.pass
     },
-    connectionTimeout: 10000,  // 连接超时 10 秒
-    greetingTimeout: 10000,    // 握手超时 10 秒
-    socketTimeout: 15000       // 发送超时 15 秒
+    pool: true,              // 复用连接
+    maxConnections: 1,       // 单连接顺序发送，对服务器更友好
+    maxMessages: 100,
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+    socketTimeout: 60000
   })
 
-  try {
-    const fromName = smtpConfig.senderName || smtpConfig.user  // 发件人显示名称
-    const fromAddress = smtpConfig.user
+  const fromName = smtpConfig.senderName || smtpConfig.user
+  const fromAddress = smtpConfig.user
+
+  async function sendOnce(mail) {
     logger.info('smtp', `Sending from: "${fromName}" <${fromAddress}> to: ${mail.to}`)
     const info = await transporter.sendMail({
       from: `"${fromName}" <${fromAddress}>`,
@@ -37,32 +47,72 @@ async function sendMail(smtpConfig, mail) {
       attachments: mail.attachments || []
     })
     logger.info('smtp', 'Send OK', { messageId: info.messageId, response: info.response, accepted: info.accepted })
-    // 返回服务器回执（messageId/250响应/收件人接受列表），便于日志留痕与问题排查
     return { success: true, messageId: info.messageId || '', response: info.response || '', accepted: info.accepted || [], rejected: info.rejected || [] }
-  } catch (err) {
-    return { success: false, error: err.message }
-  } finally {
-    transporter.close()  // 确保关闭连接释放资源
+  }
+
+  return {
+    async send(mail) {
+      // 连接类错误最多重试 2 次（5s/10s 退避），应对 SMTP 服务器短时限流
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          return await sendOnce(mail)
+        } catch (err) {
+          const msg = err.message || ''
+          // 535 认证失败在 189 等邮箱上可能是上一个会话未及时释放导致的瞬时冲突，短退避后重试
+          const authIssue = /535|authentication failed/i.test(msg)
+          const retryable = RETRYABLE.test(msg) || authIssue
+          if (!retryable || attempt === 3) {
+            return { success: false, error: msg }
+          }
+          const wait = authIssue ? attempt * 2000 : attempt * 5000
+          logger.warn('smtp', `发送失败，${wait / 1000}秒后重试(${attempt}/2)`, { error: msg, to: mail.to })
+          await new Promise(resolve => setTimeout(resolve, wait))
+        }
+      }
+    },
+    close() {
+      try { transporter.close() } catch (_) {}
+    }
   }
 }
 
-/** 测试 SMTP 连接是否可用 */
-async function testConnection(smtpConfig) {
-  const transporter = nodemailer.createTransport({
-    host: smtpConfig.host,
-    port: Number(smtpConfig.port),
-    secure: smtpConfig.secure === true || smtpConfig.secure === 'true',
-    auth: { user: smtpConfig.user, pass: smtpConfig.pass },
-    connectionTimeout: 10000
-  })
+/** 发送单封邮件（内部创建并关闭连接，含一次自动重试） */
+async function sendMail(smtpConfig, mail) {
+  const sender = createSender(smtpConfig)
   try {
-    await transporter.verify()  // verify() 会尝试连接并验证认证信息
-    return { success: true }
-  } catch (err) {
-    return { success: false, error: err.message }
+    return await sender.send(mail)
   } finally {
-    transporter.close()
+    sender.close()
   }
 }
 
-module.exports = { sendMail, testConnection }
+/** 测试 SMTP 连接是否可用（连接类错误自动重试） */
+async function testConnection(smtpConfig) {
+  let lastError = ''
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const transporter = nodemailer.createTransport({
+      host: smtpConfig.host,
+      port: Number(smtpConfig.port),
+      secure: smtpConfig.secure === true || smtpConfig.secure === 'true',
+      auth: { user: smtpConfig.user, pass: smtpConfig.pass },
+      connectionTimeout: 20000,
+      greetingTimeout: 20000,
+      socketTimeout: 30000
+    })
+    try {
+      await transporter.verify()
+      return { success: true }
+    } catch (err) {
+      lastError = err.message
+      logger.warn('smtp', `连接测试失败(${attempt}/3)`, { error: err.message })
+      const authIssue = /535|authentication failed/i.test(err.message || '')
+      if ((!RETRYABLE.test(err.message || '') && !authIssue) || attempt === 3) break
+      await new Promise(resolve => setTimeout(resolve, authIssue ? 2000 : attempt * 5000))
+    } finally {
+      try { transporter.close() } catch (_) {}
+    }
+  }
+  return { success: false, error: lastError }
+}
+
+module.exports = { sendMail, createSender, testConnection }

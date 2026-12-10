@@ -96,9 +96,11 @@ async function resend(row) {
   }
   resendingId.value = row.id
   try {
+    // 表格行是 Vue 响应式 Proxy，无法直接通过 IPC 结构化克隆，先转成纯对象
+    const logEntry = JSON.parse(JSON.stringify(row))
     const result = await window.api.resendEmail({
       smtpConfig: { ...store.smtpConfig },
-      logEntry: row
+      logEntry
     })
     if (result.success) {
       ElMessage.success('重发成功！')
@@ -108,6 +110,8 @@ async function resend(row) {
       ElMessage.error('重发失败: ' + (result.error || '未知错误'))
     }
     await loadLogs()
+  } catch (err) {
+    ElMessage.error('重发失败: ' + (err.message || err))
   } finally {
     resendingId.value = null
   }

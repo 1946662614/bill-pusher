@@ -79,7 +79,7 @@
           @click="showPreview"
           :disabled="selectedCount === 0 || sending"
         >
-          🚀 预览并发送 ({{ selectedCount }}封)
+          🚀 预览并发送 ({{ previewCount }}封)
         </el-button>
       </div>
     </el-card>
@@ -129,6 +129,12 @@ const matchCount = computed(() => store.matchResults.filter(r => r.matched).leng
 const missingInfoCount = computed(() => store.matchResults.filter(r => !r.matched && r.unmatchedType === 'missing_info').length)
 const missingBillCount = computed(() => store.matchResults.filter(r => !r.matched && r.unmatchedType === 'missing_bill').length)
 const selectedCount = computed(() => selectedRows.value.filter(r => r.matched && r.enabled !== false).length)
+// 实际待发送邮件数：合并模式下同一客户多合同号只算一封
+const previewCount = computed(() => {
+  const enabled = selectedRows.value.filter(r => r.matched && r.enabled !== false)
+  if (store.sendMode !== 'merged') return enabled.length
+  return new Set(enabled.map(r => `${r.email}||${r.customerName}`)).size
+})
 
 function handleSelectionChange(rows) {
   selectedRows.value = rows
@@ -264,7 +270,9 @@ async function exportUnmatched() {
   } else if (matchFilter.value === 'missing_bill') {
     items = items.filter(i => i.type === 'missing_bill')
   }
-  const savedPath = await window.api.exportUnmatched(items)
+  // pinia 响应式 Proxy 无法通过 IPC 结构化克隆（An object could not be cloned），先转为纯对象
+  const plainItems = JSON.parse(JSON.stringify(items))
+  const savedPath = await window.api.exportUnmatched(plainItems)
   if (savedPath) {
     ElMessage.success(`未匹配清单已导出到: ${savedPath}`)
   }
@@ -310,10 +318,19 @@ function buildEmailList() {
       const allPeriods = [...new Set(rows.map(r => r.billingPeriod).filter(Boolean))].join(',')
       // 合并邮件的 {合同号}/{账期} 占位符渲染全部合同号与去重后的账期
       const mergedData = { ...r0, contractNo: allNos, billingPeriod: allPeriods }
-      const specs = rows.map(r => ({
-        sheetName: r.sheetName,
-        attachmentName: renderTpl(tpl.attachmentName, r)
-      }))
+      // 同一客户内若模板渲染出相同附件名（如模板未含 {合同号}），追加序号避免覆盖
+      const usedNames = new Set()
+      const specs = rows.map(r => {
+        const base = renderTpl(tpl.attachmentName, r)
+        let name = base
+        let seq = 2
+        while (usedNames.has(name)) {
+          name = `${base}(${seq})`
+          seq++
+        }
+        usedNames.add(name)
+        return { sheetName: r.sheetName, attachmentName: name }
+      })
       list.push({
         contractNo: allNos,
         customerName: r0.customerName,

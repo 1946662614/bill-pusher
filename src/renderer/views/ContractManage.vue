@@ -148,7 +148,11 @@ async function save() {
 }
 
 async function deleteRow(row) {
-  await ElMessageBox.confirm(`确定删除合同 ${row.contract_no}？`, '确认', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm(`确定删除合同 ${row.contract_no}？`, '确认', { type: 'warning' })
+  } catch (_) {
+    return  // 用户取消删除
+  }
   await window.api.deleteContract(row.id)
   ElMessage.success('已删除')
   await store.loadContracts()
@@ -165,11 +169,15 @@ async function doBatchPeriod() {
     ElMessage.warning('请输入新账期')
     return
   }
-  await ElMessageBox.confirm(
-    `确定将所有 ${store.contracts.length} 条合同的账期改为「${newPeriod.value}」？`,
-    '确认批量修改',
-    { type: 'warning' }
-  )
+  try {
+    await ElMessageBox.confirm(
+      `确定将所有 ${store.contracts.length} 条合同的账期改为「${newPeriod.value}」？`,
+      '确认批量修改',
+      { type: 'warning' }
+    )
+  } catch (_) {
+    return  // 用户取消批量修改
+  }
   for (const c of store.contracts) {
     await window.api.saveContract({
       id: c.id,

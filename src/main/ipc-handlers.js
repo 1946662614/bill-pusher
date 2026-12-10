@@ -6,7 +6,7 @@ const XLSX = require('xlsx')
 const db = require('./database')
 const { parseBill } = require('./excel-parser')
 const { extractSheet } = require('./excel-extractor')
-const { sendMail, testConnection } = require('./smtp-sender')
+const { sendMail, createSender, testConnection } = require('./smtp-sender')
 const logger = require('./logger')
 
 function registerHandlers() {
@@ -75,8 +75,11 @@ function registerHandlers() {
     // 每批发送使用独立临时目录，避免与并发重发互相删除附件
     const tempDir = path.join(os.tmpdir(), `bill-pusher-send-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
     fs.mkdirSync(tempDir, { recursive: true })
+    // 整批复用同一个 SMTP 连接，避免快速新建连接被服务器限流
+    let sender = null
 
     try {
+      if (emailList.length) sender = createSender(smtpConfig)
       for (let i = 0; i < emailList.length; i++) {
         const item = emailList[i]
         // 附件规格：优先使用结构化 attachmentSpecs（合并发送时含多个 sheet），
@@ -128,7 +131,7 @@ function registerHandlers() {
           continue
         }
 
-        const sendResult = await sendMail(smtpConfig, {
+        const sendResult = await sender.send({
           to: item.to, subject: item.subject, text: item.body, attachments
         })
 
@@ -155,6 +158,7 @@ function registerHandlers() {
         }
       }
     } finally {
+      try { if (sender) sender.close() } catch (_) {}
       try { fs.rmSync(tempDir, { recursive: true, force: true }) } catch (_) {}
     }
 
