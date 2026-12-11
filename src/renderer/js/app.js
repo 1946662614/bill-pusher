@@ -7,6 +7,7 @@
     import: { page: 'import', nav: 'import' },
     'import-records': { page: 'import-records', nav: 'import-records' },
     contracts: { page: 'contracts', nav: 'contracts' },
+    'bill-query': { page: 'bill-query', nav: 'bill-query' },
     send: { page: 'send', nav: 'send' },
     logs: { page: 'logs', nav: 'logs' },
     templates: { page: 'templates', nav: 'templates' },
