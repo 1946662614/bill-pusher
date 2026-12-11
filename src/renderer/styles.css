@@ -141,8 +141,7 @@ h1, h2, h3, h4, p { margin: 0; }
   background: var(--mg-sidebar);
   backdrop-filter: blur(22px) saturate(1.4);
   -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  /* 2.5% 物理微噪点 */
-  position: relative;
+  /* 2.5% 物理微噪点层叠安全（position: fixed + isolation: isolate 创建层叠上下文） */
   isolation: isolate;
   color: var(--sub);
   z-index: 60;
