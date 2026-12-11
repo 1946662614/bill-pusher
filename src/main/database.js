@@ -26,8 +26,8 @@ const SCHEMA_VERSION = 2
 const DEFAULT_PARSE_RULES = {
   contractCell: 'A4',
   customerCells: ['A7', 'A5'],
-  periodKeywords: ['账期', '账单月份', '费用月份'],
-  amountKeywords: ['本期合计', '合计', '应收金额', '账单金额', '总计']
+  periodKeywords: ['账期', '帐期', '账单月份', '费用月份', '帐务周期', '账务周期', '账单周期', '费用周期', '结算周期', '对账周期', '对帐周期'],
+  amountKeywords: ['本期合计', '合计', '应收金额', '账单金额', '总金额', '应付总额', '费用总计', '总计']
 }
 
 const DEFAULT_TEMPLATE = {
@@ -963,8 +963,15 @@ function getParseRules() {
     return {
       contractCell: parsed.contractCell || DEFAULT_PARSE_RULES.contractCell,
       customerCells: Array.isArray(parsed.customerCells) ? parsed.customerCells : DEFAULT_PARSE_RULES.customerCells,
-      periodKeywords: Array.isArray(parsed.periodKeywords) ? parsed.periodKeywords : DEFAULT_PARSE_RULES.periodKeywords,
-      amountKeywords: Array.isArray(parsed.amountKeywords) ? parsed.amountKeywords : DEFAULT_PARSE_RULES.amountKeywords
+      // 内置关键词随版本升级补充，避免旧配置缺少“帐务周期/总金额”等新格式
+      periodKeywords: Array.from(new Set([
+        ...(Array.isArray(parsed.periodKeywords) ? parsed.periodKeywords : []),
+        ...DEFAULT_PARSE_RULES.periodKeywords
+      ])),
+      amountKeywords: Array.from(new Set([
+        ...(Array.isArray(parsed.amountKeywords) ? parsed.amountKeywords : []),
+        ...DEFAULT_PARSE_RULES.amountKeywords
+      ]))
     }
   } catch (_) {
     return { ...DEFAULT_PARSE_RULES }

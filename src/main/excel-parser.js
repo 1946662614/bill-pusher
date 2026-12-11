@@ -15,8 +15,8 @@ const path = require('path')
 const DEFAULT_RULES = {
   contractCell: 'A4',
   customerCells: ['A7', 'A5'],
-  periodKeywords: ['账期', '账单月份', '费用月份'],
-  amountKeywords: ['本期合计', '合计', '应收金额', '账单金额', '总计']
+  periodKeywords: ['账期', '帐期', '账单月份', '费用月份', '帐务周期', '账务周期', '账单周期', '费用周期', '结算周期', '对账周期', '对帐周期'],
+  amountKeywords: ['本期合计', '合计', '应收金额', '账单金额', '总金额', '应付总额', '费用总计', '总计']
 }
 
 function cellText(cell) {
@@ -99,7 +99,7 @@ function findPeriod(sheet, rules, filePath, sheetName) {
       const text = cellText(sheet[XLSX.utils.encode_cell({ r, c })])
       if (!text) continue
       const hitKeyword = keywords.some(k => text.includes(k))
-      if (!hitKeyword && !/账期|账单月份|费用月份|账单期间|所属期/.test(text)) continue
+      if (!hitKeyword && !/账期|帐期|账单月份|帐单月份|费用月份|账单期间|帐单期间|帐务周期|账务周期|账单周期|帐单周期|费用周期|结算周期|对账周期|对帐周期|所属期/.test(text)) continue
       // 同一单元格内：账期：2026-12
       let period = normalizePeriod(text)
       if (period) return { period, source: XLSX.utils.encode_cell({ r, c }) }
@@ -135,11 +135,41 @@ function findAmount(sheet, rules) {
       if (!text) continue
       const isTotal = keywords.some(k => text.includes(k)) && /(合计|总计|应收|应付|金额|费用)/.test(text)
       if (!isTotal) continue
-      // 汇总行内从右往左取第一个有效数字
-      for (let cc = Math.min(maxCol, c + 12); cc >= 0; cc--) {
-        const n = toNumber(cellText(sheet[XLSX.utils.encode_cell({ r, c: cc })]))
-        if (n !== null) return { amount: n, source: `汇总行 ${XLSX.utils.encode_cell({ r, c: cc })}` }
+      // 运营商对账单的“总计”行通常把各费用列横向相加，如 B:I 分别为月租/语音/增值等。
+      // 同时右侧可能还有“合计（包含已缴费用）”列，需要优先取该列总额，避免与费用列重复相加。
+      const headerOf = (row, col) => {
+        for (let hr = row - 1; hr >= Math.max(0, row - 12); hr--) {
+          const t = cellText(sheet[XLSX.utils.encode_cell({ r: hr, c: col })])
+          if (t && !toNumber(t)) return t
+        }
+        return ''
       }
+      const rowNumbers = []
+      let preferred = null
+      for (let cc = 0; cc <= maxCol; cc++) {
+        if (cc === c) continue
+        const n = toNumber(cellText(sheet[XLSX.utils.encode_cell({ r, c: cc })]))
+        if (n === null) continue
+        const header = headerOf(r, cc)
+        const isPrepaid = /预存|已缴|实缴|备注|状态/.test(header)
+        if (!isPrepaid && /合计|总计|应收|应付|金额/.test(header)) preferred = { n, col: cc }
+        if (!isPrepaid) rowNumbers.push({ n, col: cc })
+      }
+      if (preferred) {
+        return { amount: preferred.n, source: `汇总行 ${XLSX.utils.encode_cell({ r, c: preferred.col })}` }
+      }
+      if (rowNumbers.length > 1) {
+        const sum = rowNumbers.reduce((acc, item) => acc + item.n, 0)
+        return {
+          amount: Number(sum.toFixed(2)),
+          source: `汇总行横向求和(${rowNumbers.length}列)`
+        }
+      }
+      if (rowNumbers.length === 1) {
+        return { amount: rowNumbers[0].n, source: `汇总行 ${XLSX.utils.encode_cell({ r, c: rowNumbers[0].col })}` }
+      }
+      // 列标题行里的“合计”等文字不是汇总数据，避免把下方明细首行当成总额
+      if (c > 1) continue
       // 汇总标签下方一格
       const below = toNumber(cellText(sheet[XLSX.utils.encode_cell({ r: r + 1, c })]))
       if (below !== null) return { amount: below, source: `汇总行下方 ${XLSX.utils.encode_cell({ r: r + 1, c })}` }
