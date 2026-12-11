@@ -1,6 +1,6 @@
 {
   "name": "bill-pusher",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "账单自动推送系统",
   "author": "Henry",
   "main": "src/main/index.js",

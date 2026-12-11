@@ -160,7 +160,7 @@
       }).join('');
 
       view.innerHTML = `
-        <div class="stagger">
+        <div class="stagger page-fixed">
           ${stepper(2)}
           <section class="card">
             <div class="card-head">

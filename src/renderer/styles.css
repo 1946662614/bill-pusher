@@ -272,6 +272,11 @@ h1, h2, h3, h4, p { margin: 0; }
 
 /* ========================= Tables ========================= */
 .table-wrap { width: 100%; overflow-x: auto; }
+/* 合同较多时：列表内部滚动，底部操作栏固定在界面下方 */
+.page-fixed { height: calc(100vh - var(--topbar-h) - 72px); min-height: 520px; display: flex; flex-direction: column; }
+.page-fixed > .card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.page-fixed > .card > .table-wrap { flex: 1; min-height: 0; overflow: auto; }
+.page-fixed table.data thead th { position: sticky; top: 0; z-index: 3; }
 table.data { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.8px; }
 table.data th {
   padding: 10px 12px; text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.4px;
@@ -647,6 +652,8 @@ table.data .cell-sub { margin-top: 2px; font-size: 11px; color: var(--mute); }
   .form-grid .span-2 { grid-column: span 1; }
   .result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .toolbar .search-box, .filter-bar .search-box { width: 100%; }
+  .page-fixed { height: auto; min-height: 0; }
+  .page-fixed > .card > .table-wrap { max-height: 58vh; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

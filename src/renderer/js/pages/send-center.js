@@ -88,7 +88,7 @@
       }[this.tab];
 
       view.innerHTML = `
-        <div class="stagger">
+        <div class="stagger page-fixed">
           <div class="row-between" style="margin-bottom:14px">
             <div class="section-head" style="margin:0">
               <h2>发送队列</h2>
